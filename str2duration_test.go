@@ -1,7 +1,9 @@
 package str2duration
 
 import (
+	"math"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
 )
@@ -189,6 +191,31 @@ func TestDurationRoundTrip(t *testing.T) {
 			if got, err := ParseDuration(input); err != nil || got != want {
 				t.Fatalf("ParseDuration(%q) = %v, %v; want %v", input, got, err, want)
 			}
+		}
+	}
+}
+
+func TestParseDurationExactFractions(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  time.Duration
+	}{
+		{"0.000000000025w", 15120 * time.Nanosecond},
+		{"0.75505860607125w", 456659444951892 * time.Nanosecond},
+		{"0.50000000000000us", 500 * time.Nanosecond},
+		{"0.999999999999999999us", 999 * time.Nanosecond},
+		{"0.00000000100000000000s", 1 * time.Nanosecond},
+		{"0.999999999999999999ns", 0},
+		{"0." + strings.Repeat("9", 120) + "ns", 0},
+		{"0." + strings.Repeat("0", 119) + "1w", 0},
+		{".0s", 0},
+		{"9223372036854775807.999999999999999999ns", time.Duration(math.MaxInt64)},
+		{"-9223372036854775808.999999999999999999ns", time.Duration(math.MinInt64)},
+		{"0.000000001" + strings.Repeat("0", 110) + "s", 1 * time.Nanosecond},
+	} {
+		got, err := ParseDuration(tt.input)
+		if err != nil || got != tt.want {
+			t.Errorf("ParseDuration(%q) = %v, %v; want %v", tt.input, got, err, tt.want)
 		}
 	}
 }
