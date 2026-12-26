@@ -60,8 +60,8 @@ func ParseDuration(s string) (time.Duration, error) {
 	}
 	for s != "" {
 		var (
-			v, f  uint64      // integers before, after decimal point
-			scale float64 = 1 // value = v + f/scale
+			v    uint64 // integer before decimal point
+			frac string // fractional digits after decimal point (trailing zeros trimmed)
 		)
 
 		var err error
@@ -83,7 +83,7 @@ func ParseDuration(s string) (time.Duration, error) {
 		if s != "" && s[0] == '.' {
 			s = s[1:]
 			pl := len(s)
-			f, scale, s = leadingFraction(s)
+			frac, s = leadingFractionDigits(s)
 			post = pl != len(s)
 		}
 		if !pre && !post {
@@ -113,10 +113,13 @@ func ParseDuration(s string) (time.Duration, error) {
 			return 0, errors.New("time: invalid duration " + quote(orig))
 		}
 		v *= unit
-		if f > 0 {
-			// float64 is needed to be nanosecond accurate for fractions of hours.
-			// The fractional part is bounded by one unit, at most one week.
-			fraction := uint64(float64(f) * (float64(unit) / scale))
+		if len(frac) > 0 {
+			// Evaluate the decimal fraction in exact integer arithmetic.
+			// fraction < unit <= 1 week, so fraction + 9*unit fits in uint64.
+			var fraction uint64
+			for j := len(frac) - 1; j >= 0; j-- {
+				fraction = (fraction + uint64(frac[j]-'0')*unit) / 10
+			}
 			if fraction > limit-v {
 				// overflow
 				return 0, errors.New("time: invalid duration " + quote(orig))
@@ -163,35 +166,19 @@ func leadingInt(s string) (x uint64, rem string, err error) {
 	return x, s[i:], nil
 }
 
-// leadingFraction consumes the leading [0-9]* from s.
-// It is used only for fractions, so does not return an error on overflow,
-// it just stops accumulating precision.
-func leadingFraction(s string) (x uint64, scale float64, rem string) {
+// leadingFractionDigits consumes the leading [0-9]* from s and trims trailing zeros.
+func leadingFractionDigits(s string) (digits, rem string) {
 	i := 0
-	scale = 1
-	overflow := false
 	for ; i < len(s); i++ {
-		c := s[i]
-		if c < '0' || c > '9' {
+		if s[i] < '0' || s[i] > '9' {
 			break
 		}
-		if overflow {
-			continue
-		}
-		if x > (1<<63)/10 {
-			// It's possible for overflow to give a positive number, so take care.
-			overflow = true
-			continue
-		}
-		y := x*10 + uint64(c) - '0'
-		if y > 1<<63 {
-			overflow = true
-			continue
-		}
-		x = y
-		scale *= 10
 	}
-	return x, scale, s[i:]
+	digits = s[:i]
+	for len(digits) > 0 && digits[len(digits)-1] == '0' {
+		digits = digits[:len(digits)-1]
+	}
+	return digits, s[i:]
 }
 
 // String returns a string representing the duration in the form "1w4d2h3m5s".
